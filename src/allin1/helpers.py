@@ -68,10 +68,18 @@ def expand_paths(paths: List[Path]):
     if '*' in str(path) or '?' in str(path):
       matches = [Path(p) for p in glob(str(path))]
       if not matches:
-        raise FileNotFoundError(f'Could not find any files matching {path}')
+        raise FileNotFoundError(f'Could not find any directories matching {path}')
       expanded_paths.update(matches)
     else:
       expanded_paths.add(path)
+
+  for path in expanded_paths:
+    if not path.is_dir():
+      raise ValueError(f"Path {path} is not a directory")
+    required_stems = ['bass.wav', 'drums.wav', 'other.wav', 'vocals.wav']
+    for stem in required_stems:
+      if not (path / stem).is_file():
+        raise ValueError(f"Missing required stem {stem} in {path}")
 
   return sorted(expanded_paths)
 

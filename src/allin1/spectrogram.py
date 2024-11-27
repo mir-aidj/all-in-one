@@ -9,10 +9,10 @@ from madmom.processors import SequentialProcessor
 from madmom.audio.spectrogram import FilteredSpectrogramProcessor, LogarithmicSpectrogramProcessor
 
 
-def extract_spectrograms(demix_paths: List[Path], spec_dir: Path, multiprocess: bool = True):
+def extract_spectrograms(stem_paths: List[Path], spec_dir: Path, multiprocess: bool = True):
   todos = []
   spec_paths = []
-  for src in demix_paths:
+  for src in stem_paths:
     dst = spec_dir / f'{src.name}.npy'
     spec_paths.append(dst)
     if dst.is_file():
@@ -23,12 +23,11 @@ def extract_spectrograms(demix_paths: List[Path], spec_dir: Path, multiprocess: 
   print(f'=> Found {existing} spectrograms already extracted, {len(todos)} to extract.')
 
   if todos:
-    # Define a pre-processing chain, which is copied from madmom.
     frames = FramedSignalProcessor(
       frame_size=2048,
       fps=int(44100 / 441)
     )
-    stft = ShortTimeFourierTransformProcessor()  # caching FFT window
+    stft = ShortTimeFourierTransformProcessor()
     filt = FilteredSpectrogramProcessor(
       num_bands=12,
       fmin=30,
@@ -62,19 +61,16 @@ def extract_spectrograms(demix_paths: List[Path], spec_dir: Path, multiprocess: 
 
 def _extract_spectrogram(args: Tuple[Path, Path, SequentialProcessor]):
   src, dst, processor = args
-
   dst.parent.mkdir(parents=True, exist_ok=True)
 
-  sig_bass = Signal(src / 'bass.wav', num_channels=1)
-  sig_drums = Signal(src / 'drums.wav', num_channels=1)
-  sig_other = Signal(src / 'other.wav', num_channels=1)
-  sig_vocals = Signal(src / 'vocals.wav', num_channels=1)
-
-  spec_bass = processor(sig_bass)
-  spec_drums = processor(sig_drums)
-  spec_others = processor(sig_other)
-  spec_vocals = processor(sig_vocals)
-
-  spec = np.stack([spec_bass, spec_drums, spec_others, spec_vocals])  # instruments, frames, bins
-
+  # Process stems in parallel
+  with Pool() as pool:
+    specs = pool.starmap(processor, [
+      (Signal(src / 'bass.wav', num_channels=1),),
+      (Signal(src / 'drums.wav', num_channels=1),),
+      (Signal(src / 'other.wav', num_channels=1),),
+      (Signal(src / 'vocals.wav', num_channels=1),)
+    ])
+  
+  spec = np.stack(specs)  # instruments, frames, bins
   np.save(str(dst), spec)
